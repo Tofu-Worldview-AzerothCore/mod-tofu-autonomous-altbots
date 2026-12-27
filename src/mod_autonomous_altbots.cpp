@@ -99,6 +99,11 @@
 #include "ObjectMgr.h"
 #include "TofuBotReport.h"
 
+#if __has_include("ChallengeModes.h")
+#include "ChallengeModes.h"
+#define TOFU_HAS_CHALLENGE_MODES 1
+#endif
+
 #include <algorithm>
 #include <cstring>
 #include <random>
@@ -120,7 +125,7 @@ using namespace Acore::ChatCommands;
 namespace
 {
 constexpr char SETTING_SOURCE[] = "mod_autonomous_altbots";
-constexpr char MODULE_VERSION[] = "1.0.1-tofu.50";
+constexpr char MODULE_VERSION[] = "1.0.1-tofu.51";
 constexpr uint32 SETTING_ENABLED = 0;
 constexpr uint32 SETTING_ROLE = 1;  // 0 normal, 1 gank
 constexpr uint32 ROLE_GANK = 1;
@@ -1121,6 +1126,27 @@ ChallengeState GetOfflineChallengeState(ObjectGuid guid)
 }
 
 // Why this character may not play on its own, or nullptr when it may.
+// Why two characters cannot be in one group because of their challenges, or empty. The rule is mod-challenge-modes'.
+std::string WhyApart(ObjectGuid guid, ObjectGuid other)
+{
+#ifdef TOFU_HAS_CHALLENGE_MODES
+    if (!sChallengeModes->enabled() || !sChallengeModes->groupRestriction)
+        return "";
+    ChallengeSide const side = sChallengeModes->sideOf(guid);
+    ChallengeSide const otherSide = sChallengeModes->sideOf(other);
+    if (ChallengeModes::sidesFit(side, otherSide))
+        return "";
+    std::string name, otherName;
+    sCharacterCache->GetCharacterNameByGuid(guid, name);
+    sCharacterCache->GetCharacterNameByGuid(other, otherName);
+    return ChallengeModes::whyApart(name, side, otherName, otherSide);
+#else
+    (void)guid;
+    (void)other;
+    return "";
+#endif
+}
+
 char const* ChallengeBlockReason(ChallengeState const& state)
 {
     if (state.hardcoreDead)
@@ -5534,6 +5560,15 @@ public:
             return false;
         }
 
+#ifdef TOFU_HAS_CHALLENGE_MODES
+        // Never played, or the question about challenges is still open: playerbots would refuse its login too.
+        if (ChallengeSide const side = sChallengeModes->sideOf(guid); side >= CHALLENGE_SIDE_UNDECIDED)
+        {
+            handler->SendSysMessage(ChallengeModes::whyApart(name, side, "", CHALLENGE_SIDE_FREE));
+            return false;
+        }
+#endif
+
         SetDesired(guid, true);
         handler->PSendSysMessage(
             "{} is on. It plays on its own whenever at least one player is in the world, and logs out about a minute "
@@ -5736,13 +5771,6 @@ public:
         return IsConsoleOrGM(handler) || handler->GetSession()->GetAccountId() == party.ownerAccount;
     }
 
-    static ChallengeState StateOf(ObjectGuid guid)
-    {
-        if (Player* connected = FindConnectedCharacter(guid))
-            return GetChallengeState(connected);
-        return GetOfflineChallengeState(guid);
-    }
-
     // A party in the Dungeon Finder, a dungeon, or at the hub keeps its members until it is back.
     static bool PartyAway(ChatHandler* handler, Party const& party)
     {
@@ -5826,17 +5854,13 @@ public:
             return false;
         }
 
-        // The challenge grouping rule: all members on a hard mode, or none.
-        if (!party->members.empty())
+        // The challenge grouping rule, with every member: one that finished a challenge fits both sides, but never brings them together.
+        for (ObjectGuid::LowType member : party->members)
         {
-            bool const restricted = StateOf(guid).restricting;
-            ObjectGuid const firstMember = ObjectGuid::Create<HighGuid::Player>(party->members.front());
-            bool const partyRestricted = StateOf(firstMember).restricting;
-            if (restricted != partyRestricted)
+            std::string const why = WhyApart(guid, ObjectGuid::Create<HighGuid::Player>(member));
+            if (!why.empty())
             {
-                handler->PSendSysMessage(
-                    "{} cannot join {}: a party is all challenge characters (any hard mode but Progression) or none.",
-                    name, party->name);
+                handler->PSendSysMessage("{} cannot join {}. {}", name, party->name, why);
                 return false;
             }
         }
@@ -5999,10 +6023,14 @@ public:
             }
         }
 
-        if (GetChallengeState(player).restricting != GetChallengeState(members.front()).restricting)
+        for (Player* member : members)
         {
-            handler->SendSysMessage("Your character and this party are on opposite sides of the challenge rule.");
-            return false;
+            std::string const why = WhyApart(player->GetGUID(), member->GetGUID());
+            if (!why.empty())
+            {
+                handler->SendSysMessage(why);
+                return false;
+            }
         }
 
         Group* group = nullptr;

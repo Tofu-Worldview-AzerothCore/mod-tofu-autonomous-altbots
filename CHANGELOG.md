@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The format follows Keep a Changelog and the project uses
 Semantic Versioning.
 
+## [1.0.1-tofu.51] - 2026-12-27 (Tofu Worldview fork, branch tofu)
+
+### Changed
+
+- Alt parties go by mod-challenge-modes' own group rule, checked with every member: a character that finished a challenge may join a party of either side, and the refusal names the member in the way. `Challenge.RestrictingIndexes` now only decides which parties need a full five for a dungeon.
+- `.autoalt start` refuses a character that was never played, or that has not answered whether it takes challenges.
+
 ## [1.0.1-tofu.50] - 2026-12-24 (Tofu Worldview fork, branch tofu)
 
 ### Added
