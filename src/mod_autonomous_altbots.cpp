@@ -579,7 +579,7 @@ void LoadDesiredBots()
         return;
     }
 
-    // A plain query (the upstream version added a prepared statement to the core for this).
+    // A plain query, so the core needs no extra prepared statement.
     if (QueryResult result =
             CharacterDatabase.Query("SELECT guid, data FROM character_settings WHERE source = '{}'", SETTING_SOURCE))
     {
@@ -3109,8 +3109,8 @@ void ProcessGankers(bool active)
     // Random and addclass bots never take a challenge, so they are skipped (reading their settings would also give
     // each of them a mod-challenge-modes row at its next save).
     // Every character in the world, bots included: playerbots never registers its bot sessions with the session
-    // manager, so the session list holds only game clients (tofu.36; before, no random ganker was ever seen and no bot
-    // was ever a victim). The player registry is read under its lock, as the core's /who list does; the pointers are
+    // manager, so the session list holds only game clients.
+    // The player registry is read under its lock, as the core's /who list does; the pointers are
     // used on the world thread, where players are added and removed.
     std::vector<Player*> world;
     {
@@ -4059,8 +4059,8 @@ void RewardAltQuest(Player* main, Player* alt, Quest const* quest, Object* giver
     {
         ItemTemplate const* fixed =
             quest->RewardItemId[i] ? sObjectMgr->GetItemTemplate(quest->RewardItemId[i]) : nullptr;
-        // A fixed reward that is no upgrade is skipped (before tofu.40 this returned, which dropped the rest of the
-        // turn-in report and any later fixed reward's upgrade check).
+        // A fixed reward that is no upgrade is skipped; the rest of the turn-in report and any later fixed reward's
+        // upgrade check still run.
         if (!fixed || RewardUpgradeGain(alt, altAI, calculator, fixed) <= 0.0f)
             continue;
         EquipAction(altAI).EquipItems({ fixed->ItemId });

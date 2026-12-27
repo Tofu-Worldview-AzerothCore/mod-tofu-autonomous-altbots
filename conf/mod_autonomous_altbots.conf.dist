@@ -57,7 +57,7 @@ AutonomousAltBots.Challenge.QuestOnlyIndex = 6
 AutonomousAltBots.Challenge.AllowHardcore = 0
 
 # Hardcore survival, for Hardcore alts that may play (AllowHardcore = 1). It applies while a real player leads the alt
-# too. Requires the Tofu fork of mod-playerbots at the matching commit.
+# too. Requires the Tofu fork of mod-playerbots.
 #   RestHealthPct  - out of combat, below this health the alt eats and starts no new fight
 #   FleeHealthPct  - in combat, below this health the alt runs from its attackers until the fight ends or it recovers
 #   MaxLevelsAbove - it picks no target more than this many levels above itself (stock playerbots: 4)
@@ -71,7 +71,7 @@ AutonomousAltBots.Hardcore.MaxLevelsAbove = 2
 # Progression, which mod-challenge-modes lets group with anyone). Must match mod-challenge-modes' grouping rule.
 AutonomousAltBots.Challenge.RestrictingIndexes = "0,2,3,6,9,14"
 
-# Strangers. Requires the Tofu fork of mod-playerbots at the matching commit.
+# Strangers. Requires the Tofu fork of mod-playerbots.
 #   Whisper.Enable          - 1: an alt playing on its own (no real player as its master) answers a whisper from a real player who may not control it (not its account, guild with Playerbots.AllowGuildBots, a linked account, or a GM) with Whisper.Message and takes no command from it. People who may control it, and the player it follows as an altbot, still give it whisper commands.
 #   Whisper.Message         - the reply (empty: the whisper is swallowed without a reply)
 #   Whisper.CooldownSeconds - at most one reply per alt and sender in this time; whispers in between get no reply
@@ -82,7 +82,7 @@ AutonomousAltBots.Whisper.CooldownSeconds = 10
 AutonomousAltBots.Invite.AnyPlayer = 0
 
 # Parties (.autoalt party ...), stored in acore_characters.tofu_autoalt_party and tofu_autoalt_party_member. Requires
-# the Tofu fork of mod-playerbots at the matching commit.
+# the Tofu fork of mod-playerbots.
 #   Enable          - 1 groups party members that are playing; 0 leaves every alt solo and turns the commands off
 #   EliteMinMembers - an elite quest is done only with at least this many members present
 #   PresentRange    - a member counts as present within this many yards of the leader (same map)
@@ -93,7 +93,7 @@ AutonomousAltBots.Party.PresentRange = 100
 AutonomousAltBots.Party.RegroupDistance = 300
 
 # Self-Made (mod-challenge-modes Self-Made, index SelfCraftedIndex). Requires
-# the Tofu fork of mod-playerbots at the matching commit.
+# the Tofu fork of mod-playerbots.
 #   Enable                - 1: the alt learns its class's professions into free primary slots (existing professions are
 #                           kept and used), pays trainer costs and buys vendor recipes, crafts toward the best upgrade
 #                           it can make (else a recipe that still gives skill-ups), and steers toward the materials:
