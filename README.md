@@ -11,7 +11,7 @@ Fork of [mod-autonomous-altbots](https://github.com/Gutwormy/mod-autonomous-altb
 
 ## Install
 
-Clone into `modules/` of your AzerothCore source, re-run CMake, and rebuild. Copy `conf/mod_autonomous_altbots.conf.dist` to `mod_autonomous_altbots.conf`.
+Clone into your AzerothCore source: `git clone https://github.com/Tofu-Worldview-AzerothCore/mod-tofu-autonomous-altbots modules/mod-autonomous-altbots`, re-run CMake, and rebuild. Copy `conf/mod_autonomous_altbots.conf.dist` to `mod_autonomous_altbots.conf`.
 
 Requires the [Tofu Worldview fork of mod-playerbots](https://github.com/Tofu-Worldview-AzerothCore/mod-playerbots). Dungeons need the [Tofu Worldview fork of mod-dungeon-clear](https://github.com/Tofu-Worldview-AzerothCore/mod-dungeon-clear).
 
