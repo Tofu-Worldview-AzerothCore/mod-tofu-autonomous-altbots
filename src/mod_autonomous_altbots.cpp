@@ -125,7 +125,7 @@ using namespace Acore::ChatCommands;
 namespace
 {
 constexpr char SETTING_SOURCE[] = "mod_autonomous_altbots";
-constexpr char MODULE_VERSION[] = "1.0.1-tofu.52";
+constexpr char MODULE_VERSION[] = "1.0.1-tofu.53";
 constexpr uint32 SETTING_ENABLED = 0;
 constexpr uint32 SETTING_ROLE = 1;  // 0 normal, 1 gank
 constexpr uint32 ROLE_GANK = 1;
@@ -4418,11 +4418,14 @@ void SellJunkFor(Player* alt, uint32& sold, uint32& money)
         if (TofuAutonomousAlt::IsHeldItem(alt, item))
             continue;
         // What the player marked for sale in the inventory window goes, whatever the rules below say.
-        if (proto->SellPrice && TofuBotItems::IsMarkedToSell(alt, item))
+        if (proto->SellPrice && TofuBotItems::IsMarked(alt, item, TofuBotItems::Mark::Sell))
         {
             toSell.push_back(item);
             continue;
         }
+        // Marked for the player or the guild bank: never sold.
+        if (TofuBotItems::IsMarked(alt, item, TofuBotItems::Mark::Trade) || TofuBotItems::IsMarked(alt, item, TofuBotItems::Mark::Deposit))
+            continue;
         if (IsProfessionTool(proto))
             continue;
         if (!proto->SellPrice || proto->Class == ITEM_CLASS_QUEST)
@@ -4650,25 +4653,38 @@ bool IsDepositableQuestStarter(Player* alt, ItemTemplate const* proto)
     return g_Config.multiboxGuildBankQuestStarters && proto->StartQuest && !OtherQuestUsesItem(alt, proto->ItemId, 0);
 }
 
+// Marked for the guild bank by the player, and the core takes it there.
+bool IsMarkedForGuildBank(Player* alt, Item* item)
+{
+    return TofuBotItems::IsMarked(alt, item, TofuBotItems::Mark::Deposit) && !TofuAutonomousAlt::IsHeldItem(alt, item) &&
+           !item->IsInTrade() && item->CanBeTraded() && !item->GetTemplate()->Duration;
+}
+
 // Deposits one bot's unbound items of white quality or better into the configured guild bank tabs of `guild`, keeping
 // ammo, class reagents, profession tools, quest items, temporary items, some potions and bandages, and gear it would
 // equip; then, with Multibox.GuildBankGold, moves its gold to its keep amount. `deposited` and `failed` count items.
+// What the player marked for the guild bank in the inventory window goes first, whatever those rules say; markedOnly: nothing else goes, gold included.
 // World thread.
-void GuildBankDepositFor(Guild* guild, Player* alt, uint32& deposited, uint32& failed)
+void GuildBankDepositFor(Guild* guild, Player* alt, uint32& deposited, uint32& failed, bool markedOnly = false)
 {
     std::unordered_set<uint32> const reagents = ClassReagents(alt);
     std::unordered_map<uint32, uint32> keepLeft;  // per kept consumable: how many more stay in its bags
     std::vector<std::pair<ObjectGuid, uint32>> toDeposit;  // item, amount to split off (0 = the whole stack)
     for (Item* item : BagItems(alt))
+        if (IsMarkedForGuildBank(alt, item))
+            toDeposit.emplace_back(item->GetGUID(), 0);
+    for (Item* item : BagItems(alt))
     {
+        if (markedOnly)
+            break;
         ItemTemplate const* proto = item->GetTemplate();
         if (TofuAutonomousAlt::IsKeptItem(proto->ItemId))
             continue;
         // Items another module holds for the bot (the weapons a fishing bot put away for its pole) are never deposited.
         if (TofuAutonomousAlt::IsHeldItem(alt, item))
             continue;
-        // Marked for sale by the player: it waits in the bags for a vendor.
-        if (TofuBotItems::IsMarkedToSell(alt, item))
+        // Marked for sale or for the player: it waits in the bags. Marked for the guild bank: it is on the list already.
+        if (TofuBotItems::IsMarked(alt, item, TofuBotItems::Mark::Sell) || TofuBotItems::IsMarked(alt, item, TofuBotItems::Mark::Trade) || TofuBotItems::IsMarked(alt, item, TofuBotItems::Mark::Deposit))
             continue;
 
         // Healing and mana potions and bandages: keep ConsumableKeep of each, deposit the rest. Other consumables take the general rule below.
@@ -4731,7 +4747,7 @@ void GuildBankDepositFor(Guild* guild, Player* alt, uint32& deposited, uint32& f
         LOG_INFO("module", "mod-autonomous-altbots: multibox {} deposited {} of {} items in the guild bank",
                  alt->GetName(), deposited, toDeposit.size());
 
-    if (g_Config.multiboxGuildBankGold)
+    if (g_Config.multiboxGuildBankGold && !markedOnly)
         MultiboxGuildBankGold(guild, alt);
 }
 
@@ -4744,8 +4760,16 @@ void MultiboxGuildBank(Player* main)
 
     for (Player* alt : MultiboxAltsOf(main))
     {
-        if (!TofuAutonomousAlt::IsAutoBehaviorOn(alt, TofuAutonomousAlt::AutoBehavior::GuildBank))
-            continue;
+        // With the automatic deposit off, only what the player marked goes.
+        bool const markedOnly = !TofuAutonomousAlt::IsAutoBehaviorOn(alt, TofuAutonomousAlt::AutoBehavior::GuildBank);
+        if (markedOnly)
+        {
+            bool any = false;
+            for (Item* item : BagItems(alt))
+                any = any || IsMarkedForGuildBank(alt, item);
+            if (!any)
+                continue;
+        }
         PlayerbotAI* altAI = GET_PLAYERBOT_AI(alt);
         if (alt->GetGuildId() != main->GetGuildId())
         {
@@ -4754,7 +4778,7 @@ void MultiboxGuildBank(Player* main)
         }
         uint32 deposited = 0;
         uint32 failed = 0;
-        GuildBankDepositFor(guild, alt, deposited, failed);
+        GuildBankDepositFor(guild, alt, deposited, failed, markedOnly);
     }
 }
 

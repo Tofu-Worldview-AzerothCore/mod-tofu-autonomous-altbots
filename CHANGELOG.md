@@ -3,6 +3,11 @@
 All notable changes to this project are documented here. The format follows Keep a Changelog and the project uses
 Semantic Versioning.
 
+## [1.0.1-tofu.53] - 2026-12-28 (Tofu Worldview fork, branch tofu)
+
+### Added
+- Stacks the player marked for the guild bank are deposited whatever the keep rules say, also when the bot's automatic deposit is off (then nothing else goes). Stacks marked for the player are neither sold nor deposited.
+
 ## [1.0.1-tofu.52] - 2026-12-27 (Tofu Worldview fork, branch tofu)
 
 ### Fixed
