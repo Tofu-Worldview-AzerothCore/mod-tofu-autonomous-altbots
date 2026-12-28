@@ -125,7 +125,7 @@ using namespace Acore::ChatCommands;
 namespace
 {
 constexpr char SETTING_SOURCE[] = "mod_autonomous_altbots";
-constexpr char MODULE_VERSION[] = "1.0.1-tofu.51";
+constexpr char MODULE_VERSION[] = "1.0.1-tofu.52";
 constexpr uint32 SETTING_ENABLED = 0;
 constexpr uint32 SETTING_ROLE = 1;  // 0 normal, 1 gank
 constexpr uint32 ROLE_GANK = 1;
@@ -906,15 +906,17 @@ bool AnyRealPlayerInWorld()
 // True when the bot shares a group with a real player who is online.
 bool GroupedWithRealPlayer(Player* bot)
 {
-    Group* group = bot->GetGroup();
-    if (!group)
-        return false;
-
-    for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+    // In a battleground or Wintergrasp raid the bot's own party is its original group, and its player may not be in that raid (yet, or any more).
+    for (Group* group : { bot->GetGroup(), bot->GetOriginalGroup() })
     {
-        Player* member = ref->GetSource();
-        if (member && member != bot && IsRealPlayer(member))
-            return true;
+        if (!group)
+            continue;
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+        {
+            Player* member = ref->GetSource();
+            if (member && member != bot && IsRealPlayer(member))
+                return true;
+        }
     }
 
     return false;

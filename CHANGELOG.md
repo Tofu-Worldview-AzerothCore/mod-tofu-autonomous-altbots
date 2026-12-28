@@ -3,6 +3,12 @@
 All notable changes to this project are documented here. The format follows Keep a Changelog and the project uses
 Semantic Versioning.
 
+## [1.0.1-tofu.52] - 2026-12-27 (Tofu Worldview fork, branch tofu)
+
+### Fixed
+
+- An alt grouped with a player stays with him while only one of them is in a Wintergrasp or battleground raid; it no longer goes back to playing on its own when he leaves the battle first.
+
 ## [1.0.1-tofu.51] - 2026-12-27 (Tofu Worldview fork, branch tofu)
 
 ### Changed
