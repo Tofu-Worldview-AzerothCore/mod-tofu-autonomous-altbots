@@ -199,7 +199,8 @@ struct AutonomousAltConfig
     uint32 multiboxReagentTarget = 20;
     bool multiboxGuildBank = true;
     std::vector<uint8> multiboxGuildBankTabs = { 0, 1 };  // guild bank tabs (0 = first) tried in this order
-    uint32 multiboxConsumableKeep = 20;                   // healing and mana potions and bandages kept per item; 0 = no limit
+    uint32 multiboxConsumableKeep = 20;                   // bandages (and, at a vendor, other bound consumables) kept per item; 0 = no limit
+    uint32 multiboxPotionKeep = 10;                       // healing potions kept over all kinds, and as many mana potions; 0 = no limit
     bool multiboxGear = false;  // equip upgrades from loot, rolls, and every quest reward at once; never unbound BoE
     bool multiboxGuildBankQuestStarters = false;  // the guild bank deposit takes unbound items that start a quest
     bool multiboxGuildBankGold = false;  // at the guild bank, deposit or withdraw gold to each bot's keep amount
@@ -470,6 +471,7 @@ void LoadConfig()
     g_Config.multiboxReagentTarget = sConfigMgr->GetOption<uint32>("AutonomousAltBots.Multibox.ReagentTarget", 20);
     g_Config.multiboxGuildBank = sConfigMgr->GetOption<bool>("AutonomousAltBots.Multibox.GuildBank", true);
     g_Config.multiboxConsumableKeep = sConfigMgr->GetOption<uint32>("AutonomousAltBots.Multibox.ConsumableKeep", 20);
+    g_Config.multiboxPotionKeep = sConfigMgr->GetOption<uint32>("AutonomousAltBots.Multibox.PotionKeep", 10);
     g_Config.multiboxGear = sConfigMgr->GetOption<bool>("AutonomousAltBots.Multibox.Gear", false);
     g_Config.multiboxGuildBankQuestStarters = sConfigMgr->GetOption<bool>("AutonomousAltBots.Multibox.GuildBankQuestStarters", false);
     g_Config.multiboxGuildBankGold = sConfigMgr->GetOption<bool>("AutonomousAltBots.Multibox.GuildBankGold", false);
@@ -3738,17 +3740,72 @@ bool IsUsableConsumable(Player* alt, Item* item)
            alt->CanUseItem(proto) == EQUIP_ERR_OK;
 }
 
-// A usable consumable the bots drink or apply by themselves, of which the guild bank deposit leaves ConsumableKeep per item: healing potions, mana potions (only for a class with mana), and bandages. Everything else (food, drink, elixirs, flasks, scrolls) is deposited.
-bool IsKeptConsumable(Player* alt, Item* item)
+// The usable consumables the bots drink or apply by themselves, of which the guild bank deposit leaves some: healing potions and mana potions (only for a class with mana), PotionKeep of each of the two, and bandages, ConsumableKeep per item. Everything else (food, drink, elixirs, flasks, scrolls) is deposited.
+enum class KeptConsumable { None, HealingPotion, ManaPotion, Bandage };
+
+KeptConsumable KeptConsumableOf(Player* alt, Item* item)
 {
     ItemTemplate const* proto = item->GetTemplate();
     if (!IsUsableConsumable(alt, item) || proto->SubClass == ITEM_SUBCLASS_FLASK)
-        return false;
+        return KeptConsumable::None;
     std::string const type = ItemUsageValue::GetConsumableType(proto, alt->GetMaxPower(POWER_MANA) > 0);
-    return type == "healing potion" || type == "mana potion" || type == "bandage";
+    if (type == "healing potion")
+        return KeptConsumable::HealingPotion;
+    if (type == "mana potion")
+        return KeptConsumable::ManaPotion;
+    return type == "bandage" ? KeptConsumable::Bandage : KeptConsumable::None;
 }
 
-// How many of each bound usable consumable the alt holds beyond ConsumableKeep, for the vendor sale. Unbound ones are never sold: the guild bank takes them.
+bool IsKeptPotion(Player* alt, Item* item)
+{
+    KeptConsumable const kind = KeptConsumableOf(alt, item);
+    return kind == KeptConsumable::HealingPotion || kind == KeptConsumable::ManaPotion;
+}
+
+// How many of each potion stack the alt does not need: it keeps the strongest PotionKeep healing potions and as many mana potions, bound ones first among equals, because those cannot be deposited. Stacks another module holds or the player marked are left out and count for nothing.
+std::unordered_map<ObjectGuid, uint32> PotionSurplus(Player* alt)
+{
+    std::unordered_map<ObjectGuid, uint32> surplus;
+    if (!g_Config.multiboxPotionKeep)
+        return surplus;
+    auto marked = [alt](Item* item)
+    {
+        return TofuBotItems::IsMarked(alt, item, TofuBotItems::Mark::Sell) || TofuBotItems::IsMarked(alt, item, TofuBotItems::Mark::Trade) || TofuBotItems::IsMarked(alt, item, TofuBotItems::Mark::Deposit);
+    };
+    auto bound = [](Item* item) { return item->IsSoulBound() || item->IsBoundAccountWide(); };
+    for (KeptConsumable const kind : { KeptConsumable::HealingPotion, KeptConsumable::ManaPotion })
+    {
+        std::vector<Item*> potions;
+        for (Item* item : BagItems(alt))
+            if (KeptConsumableOf(alt, item) == kind && !TofuAutonomousAlt::IsKeptItem(item->GetEntry()) && !TofuAutonomousAlt::IsHeldItem(alt, item) && !marked(item))
+                potions.push_back(item);
+        std::stable_sort(potions.begin(), potions.end(), [&bound](Item* a, Item* b)
+        {
+            uint32 const levelA = a->GetTemplate()->ItemLevel;
+            uint32 const levelB = b->GetTemplate()->ItemLevel;
+            return levelA != levelB ? levelA > levelB : bound(a) && !bound(b);
+        });
+        uint32 left = g_Config.multiboxPotionKeep;
+        for (Item* item : potions)
+        {
+            uint32 const stays = std::min(left, item->GetCount());
+            left -= stays;
+            if (item->GetCount() > stays)
+                surplus[item->GetGUID()] = item->GetCount() - stays;
+        }
+    }
+    return surplus;
+}
+
+// Whether the guild bank can take what the alt has too much of: its own guild's, and with a player, the one they share.
+bool HasGuildBankForSurplus(Player* alt)
+{
+    PlayerbotAI* altAI = GET_PLAYERBOT_AI(alt);
+    Player* master = altAI ? altAI->GetMaster() : nullptr;
+    return alt->GetGuildId() && (!master || master == alt || master->GetGuildId() == alt->GetGuildId());
+}
+
+// How many of each bound usable consumable but healing and mana potions (PotionSurplus) the alt holds beyond ConsumableKeep, for the vendor sale. Unbound ones are never sold: the guild bank takes them.
 std::unordered_map<uint32, uint32> ConsumableExcess(Player* alt)
 {
     std::unordered_map<uint32, uint32> excess;
@@ -3757,7 +3814,7 @@ std::unordered_map<uint32, uint32> ConsumableExcess(Player* alt)
 
     std::unordered_map<uint32, uint32> held;
     for (Item* item : BagItems(alt))
-        if ((item->IsSoulBound() || item->IsBoundAccountWide()) && IsUsableConsumable(alt, item) &&
+        if ((item->IsSoulBound() || item->IsBoundAccountWide()) && IsUsableConsumable(alt, item) && !IsKeptPotion(alt, item) &&
             !TofuAutonomousAlt::IsKeptItem(item->GetEntry()))
             held[item->GetEntry()] += item->GetCount();
     for (auto const& [itemId, count] : held)
@@ -4401,7 +4458,7 @@ uint32 MultiboxBuy(Player* alt, VendorItem const* vendorItem, ItemTemplate const
 }
 
 // The multibox sale for one bot: grays, and weapons and armor that are soulbound or white quality and that it cannot
-// use or that are no upgrade over what it wears, then bound usable consumables beyond ConsumableKeep of each. `sold` counts
+// use or that are no upgrade over what it wears, then bound usable consumables beyond ConsumableKeep of each, and spare potions (PotionSurplus) that are bound or that no guild bank takes. `sold` counts
 // the items and `money` the copper (both added to).
 void SellJunkFor(Player* alt, uint32& sold, uint32& money)
 {
@@ -4463,6 +4520,21 @@ void SellJunkFor(Player* alt, uint32& sold, uint32& money)
         alt->ModifyMoney(static_cast<int32>(proto->SellPrice * extra));
         sold += extra;
         money += proto->SellPrice * extra;
+    }
+
+    // Spare potions: bound ones, and all of them when the alt is not in its player's guild.
+    bool const banked = HasGuildBankForSurplus(alt);
+    for (auto const& [guid, extra] : PotionSurplus(alt))
+    {
+        Item* item = alt->GetItemByGuid(guid);
+        if (!item || item->IsInTrade() || !item->GetTemplate()->SellPrice || (banked && !item->IsSoulBound() && !item->IsBoundAccountWide()))
+            continue;
+        uint32 const price = item->GetTemplate()->SellPrice * extra;
+        uint32 count = extra;
+        alt->DestroyItemCount(item, count, true); // may delete the item
+        alt->ModifyMoney(static_cast<int32>(price));
+        sold += extra;
+        money += price;
     }
 }
 
@@ -4668,7 +4740,8 @@ bool IsMarkedForGuildBank(Player* alt, Item* item)
 void GuildBankDepositFor(Guild* guild, Player* alt, uint32& deposited, uint32& failed, bool markedOnly = false)
 {
     std::unordered_set<uint32> const reagents = ClassReagents(alt);
-    std::unordered_map<uint32, uint32> keepLeft;  // per kept consumable: how many more stay in its bags
+    std::unordered_map<uint32, uint32> keepLeft;  // per bandage: how many more stay in its bags
+    std::unordered_map<ObjectGuid, uint32> const spare = PotionSurplus(alt);
     std::vector<std::pair<ObjectGuid, uint32>> toDeposit;  // item, amount to split off (0 = the whole stack)
     for (Item* item : BagItems(alt))
         if (IsMarkedForGuildBank(alt, item))
@@ -4687,8 +4760,17 @@ void GuildBankDepositFor(Guild* guild, Player* alt, uint32& deposited, uint32& f
         if (TofuBotItems::IsMarked(alt, item, TofuBotItems::Mark::Sell) || TofuBotItems::IsMarked(alt, item, TofuBotItems::Mark::Trade) || TofuBotItems::IsMarked(alt, item, TofuBotItems::Mark::Deposit))
             continue;
 
-        // Healing and mana potions and bandages: keep ConsumableKeep of each, deposit the rest. Other consumables take the general rule below.
-        if (IsKeptConsumable(alt, item) && !item->IsSoulBound() && !item->IsBoundAccountWide())
+        // Healing and mana potions: the spare ones go. Other consumables take the rules below.
+        if (IsKeptPotion(alt, item))
+        {
+            auto const extra = spare.find(item->GetGUID());
+            if (extra != spare.end() && !item->IsSoulBound() && !item->IsBoundAccountWide())
+                toDeposit.emplace_back(item->GetGUID(), extra->second == item->GetCount() ? 0 : extra->second);
+            continue;
+        }
+
+        // Bandages: keep ConsumableKeep of each, deposit the rest.
+        if (KeptConsumableOf(alt, item) == KeptConsumable::Bandage && !item->IsSoulBound() && !item->IsBoundAccountWide())
         {
             if (!g_Config.multiboxConsumableKeep)
                 continue;

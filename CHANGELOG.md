@@ -3,6 +3,11 @@
 All notable changes to this project are documented here. The format follows Keep a Changelog and the project uses
 Semantic Versioning.
 
+## [1.0.1-tofu.54] - 2026-12-30 (Tofu Worldview fork, branch tofu)
+
+### Changed
+- A bot keeps its 10 strongest healing potions and 10 strongest mana potions over all kinds (`Multibox.PotionKeep`), no longer 20 of each kind. The rest goes into the guild bank; bound ones, and those of a bot that is not in the player's guild, are sold at a vendor. `Multibox.ConsumableKeep` now covers bandages and other bound consumables.
+
 ## [1.0.1-tofu.53] - 2026-12-28 (Tofu Worldview fork, branch tofu)
 
 ### Added
