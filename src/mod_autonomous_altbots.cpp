@@ -56,7 +56,6 @@
 #include "QuestDef.h"
 #include "Creature.h"
 #include "Trainer.h"
-#include "StatsWeightCalculator.h"
 #include "SpellMgr.h"
 #include "SpellInfo.h"
 #include "ItemUsageValue.h"
@@ -125,7 +124,7 @@ using namespace Acore::ChatCommands;
 namespace
 {
 constexpr char SETTING_SOURCE[] = "mod_autonomous_altbots";
-constexpr char MODULE_VERSION[] = "1.0.1-tofu.53";
+constexpr char MODULE_VERSION[] = "1.0.1-tofu.55";
 constexpr uint32 SETTING_ENABLED = 0;
 constexpr uint32 SETTING_ROLE = 1;  // 0 normal, 1 gank
 constexpr uint32 ROLE_GANK = 1;
@@ -3603,58 +3602,6 @@ ItemUsage UsageFor(Player* alt, uint32 itemId)
     return altAI->GetAiObjectContext()->GetValue<ItemUsage>("item usage", std::to_string(itemId))->Get();
 }
 
-// How much a reward item would raise this alt's stat score (playerbots' weights for its class, spec, and role) over
-// what it wears in that slot, by stats alone: any armor type it can wear counts (a caster druid weighs cloth with
-// intellect against leather with stamina), unlike playerbots' own gear check, which keeps each class to one armor type.
-// 0 when it cannot wear the item (level, proficiency, class, challenge-mode gear rules) or it is no improvement.
-float RewardUpgradeGain(Player* alt, PlayerbotAI* altAI, StatsWeightCalculator& calculator, ItemTemplate const* proto,
-                        int32 randomPropertyId = 0)
-{
-    if (proto->Class != ITEM_CLASS_ARMOR && proto->Class != ITEM_CLASS_WEAPON)
-        return 0.0f;
-    if (proto->InventoryType == INVTYPE_BODY || proto->InventoryType == INVTYPE_TABARD)
-        return 0.0f;
-    if (alt->CanUseItem(proto) != EQUIP_ERR_OK)
-        return 0.0f;
-
-    Item* test = Item::CreateItem(proto->ItemId, 1, alt);
-    if (!test)
-        return 0.0f;
-    uint16 dest = 0;
-    bool const wearable = altAI->CanEquipItem(NULL_SLOT, dest, test, true, true) == EQUIP_ERR_OK;
-    test->RemoveFromUpdateQueueOf(alt);
-    delete test;
-    if (!wearable)
-        return 0.0f;
-
-    uint8 const slot = altAI->FindEquipSlot(proto, NULL_SLOT, true);
-    if (slot == NULL_SLOT)
-        return 0.0f;
-
-    // Rings, trinkets, and one-handers for a dual wielder replace the weaker of their two slots.
-    std::vector<uint8> slots = { slot };
-    if (slot == EQUIPMENT_SLOT_FINGER1 || slot == EQUIPMENT_SLOT_FINGER2)
-        slots = { EQUIPMENT_SLOT_FINGER1, EQUIPMENT_SLOT_FINGER2 };
-    else if (slot == EQUIPMENT_SLOT_TRINKET1 || slot == EQUIPMENT_SLOT_TRINKET2)
-        slots = { EQUIPMENT_SLOT_TRINKET1, EQUIPMENT_SLOT_TRINKET2 };
-    else if (slot == EQUIPMENT_SLOT_MAINHAND && alt->CanDualWield() && proto->InventoryType != INVTYPE_2HWEAPON &&
-             proto->InventoryType != INVTYPE_WEAPONMAINHAND)
-        slots = { EQUIPMENT_SLOT_MAINHAND, EQUIPMENT_SLOT_OFFHAND };
-
-    float worn = -1.0f;
-    for (uint8 s : slots)
-    {
-        Item* current = alt->GetItemByPos(INVENTORY_SLOT_BAG_0, s);
-        float const score = current ? calculator.CalculateItem(current->GetEntry(), current->GetItemRandomPropertyId())
-                                    : 0.0f;
-        if (worn < 0.0f || score < worn)
-            worn = score;
-    }
-
-    float const gain = calculator.CalculateItem(proto->ItemId, randomPropertyId) - std::max(worn, 0.0f);
-    return gain > 0.0f ? gain : 0.0f;
-}
-
 // Multibox.Gear: an item that reached an alt's bags (loot, a roll it won, any quest reward) is worn at once when it
 // raises the alt's stat score, by the same test as turn-in rewards (any armor type it can wear, no 10% margin).
 void MultiboxItemReceived(Player* main, ObjectGuid altGuid, ObjectGuid itemGuid)
@@ -3677,8 +3624,7 @@ void MultiboxItemReceived(Player* main, ObjectGuid altGuid, ObjectGuid itemGuid)
     PlayerbotAI* altAI = GET_PLAYERBOT_AI(alt);
     if (!altAI || !TofuAutonomousAlt::IsAutoBehaviorOn(alt, TofuAutonomousAlt::AutoBehavior::Equip))
         return;
-    StatsWeightCalculator calculator(alt);
-    if (RewardUpgradeGain(alt, altAI, calculator, proto, item->GetItemRandomPropertyId()) <= 0.0f)
+    if (TofuQuestReward::UpgradeGain(alt, altAI, proto, item->GetItemRandomPropertyId()) <= 0.0f)
         return;
 
     EquipAction(altAI).EquipItems({ proto->ItemId });
@@ -4138,7 +4084,6 @@ void RewardAltQuest(Player* main, Player* alt, Quest const* quest, Object* giver
         message += ", took " + ChatHelper::FormatItem(chosenProto) + (chosenWorn ? " and equipped it" : "");
     if (chosenWorn)
         equipped.push_back(ChatHelper::FormatItem(chosenProto));
-    StatsWeightCalculator calculator(alt);
     bool const autoEquip = TofuAutonomousAlt::IsAutoBehaviorOn(alt, TofuAutonomousAlt::AutoBehavior::Equip);
     for (uint32 i = 0; autoEquip && i < QUEST_REWARDS_COUNT; ++i)
     {
@@ -4146,7 +4091,7 @@ void RewardAltQuest(Player* main, Player* alt, Quest const* quest, Object* giver
             quest->RewardItemId[i] ? sObjectMgr->GetItemTemplate(quest->RewardItemId[i]) : nullptr;
         // A fixed reward that is no upgrade is skipped; the rest of the turn-in report and any later fixed reward's
         // upgrade check still run.
-        if (!fixed || RewardUpgradeGain(alt, altAI, calculator, fixed) <= 0.0f)
+        if (!fixed || TofuQuestReward::UpgradeGain(alt, altAI, fixed) <= 0.0f)
             continue;
         EquipAction(altAI).EquipItems({ fixed->ItemId });
         if (isWorn(fixed->ItemId))
