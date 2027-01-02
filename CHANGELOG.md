@@ -7,6 +7,7 @@ Semantic Versioning.
 
 ### Fixed
 - Gear on receipt and fixed quest rewards are judged as turn-in choices are (`TofuQuestReward::UpgradeGain`): a two-hander must beat the main hand and off-hand together, and an off-hand item must beat a worn two-hander.
+- The code default of `Challenge.RestrictingIndexes` includes 14 (Exiled), as the `.dist` does.
 
 ## [1.0.1-tofu.54] - 2026-12-30 (Tofu Worldview fork, branch tofu)
 

@@ -148,7 +148,7 @@ struct AutonomousAltConfig
     int32 hardcoreDeadIndex = 8;
     int32 questOnlyIndex = 6;
     bool allowHardcore = false;
-    std::vector<int32> restrictingIndexes = { 0, 2, 3, 6, 9 };  // hard modes for the challenge grouping rule
+    std::vector<int32> restrictingIndexes = { 0, 2, 3, 6, 9, 14 };  // hard modes for the challenge grouping rule
 
     // Parties.
     bool partyEnable = false;
@@ -376,7 +376,7 @@ void LoadConfig()
     g_Config.allowHardcore = sConfigMgr->GetOption<bool>("AutonomousAltBots.Challenge.AllowHardcore", false);
     g_Config.restrictingIndexes.clear();
     std::string const restricting =
-        sConfigMgr->GetOption<std::string>("AutonomousAltBots.Challenge.RestrictingIndexes", "0,2,3,6,9");
+        sConfigMgr->GetOption<std::string>("AutonomousAltBots.Challenge.RestrictingIndexes", "0,2,3,6,9,14");
     for (std::string_view token : Acore::Tokenize(restricting, ',', false))
         if (Optional<int32> index = Acore::StringTo<int32>(token))
             g_Config.restrictingIndexes.push_back(*index);
